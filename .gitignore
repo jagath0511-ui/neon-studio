@@ -1,0 +1,9 @@
+*.db
+*.pyc
+__pycache__/
+media/*
+outputs/*
+!media/.gitkeep
+!outputs/.gitkeep
+.env
+.venv/

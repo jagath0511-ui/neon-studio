@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: neon-studio-mcp
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python3 server.py

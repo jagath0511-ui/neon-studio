@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Studio — AI-First Review Console</title>
+  <style>
+    :root { --bg0:#0C0E12; --bg1:#14171F; --bg2:#1C202B; --bd:#272C3A; --ink0:#F8FAFC; --ink1:#CBD5E1; --ink2:#8B95A7; --cyan:#00C4CC; --blue:#3B82F6; }
+    *,*::before,*::after{box-sizing:border-box}
+    html,body{margin:0;height:100vh;overflow:hidden;background:var(--bg0);color:var(--ink0);font-family:-apple-system,BlinkMacSystemFont,Inter,Segoe UI,sans-serif;font-size:12px}
+    button,input,select{font:inherit;color:inherit}
+    button{cursor:pointer;border:1px solid var(--bd);background:var(--bg2);border-radius:6px;padding:6px 10px;font-weight:500}
+    button:hover{background:#262C3B}
+    button.cyan{background:var(--cyan);border-color:var(--cyan);color:#061214;font-weight:600}
+    .app{display:flex;flex-direction:column;height:100vh}
+    .top{height:44px;background:var(--bg1);border-bottom:1px solid var(--bd);padding:0 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .main{flex:1;display:grid;grid-template-columns:260px minmax(0,1fr) 310px;gap:1px;background:var(--bd);overflow:hidden}
+    .pane{background:var(--bg1);display:flex;flex-direction:column;overflow:hidden}
+    .hd{padding:10px 12px;border-bottom:1px solid var(--bd);font-weight:600;color:var(--ink1);display:flex;justify-content:space-between;align-items:center}
+    .bd{padding:12px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px}
+    .stage{background:#090B0E;display:flex;align-items:center;justify-content:center;flex:1;padding:12px;overflow:hidden}
+    video,img.preview{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.6)}
+    .card{background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:9px;cursor:pointer}
+    .card.active{border-color:var(--cyan)}
+    .rev{font-size:11px;padding:6px 8px;border-left:2px solid var(--cyan);background:var(--bg0);border-radius:0 6px 6px 0}
+    .mono{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;color:var(--ink2)}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div style="display:flex;align-items:center;gap:10px">
+      <strong style="color:var(--cyan)">NEON STUDIO</strong>
+      <span class="mono" id="mcpUrl"></span>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button id="btnUndo">Undo AI Edit</button>
+      <button id="btnRender" class="cyan">Re-Render FFmpeg MP4</button>
+      <button id="btnRefresh">Refresh</button>
+    </div>
+  </header>
+  <div class="main">
+    <aside class="pane">
+      <div class="hd"><span>Projects</span><button id="btnNew">+ New</button></div>
+      <div class="bd" id="projList"></div>
+    </aside>
+    <section class="pane">
+      <div class="hd">
+        <span id="stageTitle">Final FFmpeg Output Preview</span>
+        <div style="display:flex;gap:6px">
+          <button id="btnShowVideo">Video MP4</button>
+          <button id="btnShowCover">Cover PNG</button>
+          <button id="btnShowSheet">AI Contact Sheet</button>
+        </div>
+      </div>
+      <div class="stage" id="stageMount"><span class="mono">Ask Gemini to edit &amp; render a project via /mcp, then review here.</span></div>
+    </section>
+    <aside class="pane">
+      <div class="hd"><span>AI Edit Log &amp; Timeline</span><span class="mono" id="revBadge">rev 0</span></div>
+      <div class="bd" id="logMount"></div>
+    </aside>
+  </div>
+</div>
+<script>
+  let activeId = new URLSearchParams(location.search).get('project') || '';
+  let activeDoc = null;
+  let mode = 'video';
+  document.getElementById('mcpUrl').textContent = 'MCP: ' + location.origin + '/mcp';
+
+  async function refresh() {
+    const projs = await (await fetch('/api/projects')).json();
+    const list = document.getElementById('projList');
+    list.innerHTML = projs.map(p => `<div class="card ${p.id===activeId?'active':''}" data-id="${p.id}"><strong>${p.name}</strong><div class="mono">${p.aspect_ratio} · rev ${p.revision}</div></div>`).join('') || '<div class="mono">No projects yet.</div>';
+    list.querySelectorAll('.card').forEach(c => c.onclick = () => { activeId = c.dataset.id; loadProject(); });
+    if (!activeId && projs.length) activeId = projs[0].id;
+    if (activeId) await loadProject();
+  }
+
+  async function loadProject() {
+    const res = await fetch('/api/projects/' + activeId);
+    if (!res.ok) return;
+    activeDoc = await res.json();
+    const revs = await (await fetch('/api/projects/' + activeId + '/revisions')).json();
+    document.getElementById('revBadge').textContent = 'rev ' + activeDoc.revision;
+    document.getElementById('logMount').innerHTML =
+      `<div class="mono">${activeDoc.video_tracks.video.length} video cuts · ${activeDoc.video_tracks.captions.length} captions · ${activeDoc.canvas_layers.length} cover layers</div>` +
+      revs.map(r => `<div class="rev"><strong>rev ${r.revision}</strong> — ${r.summary}</div>`).join('');
+    renderStage();
+  }
+
+  function renderStage() {
+    const mount = document.getElementById('stageMount');
+    if (!activeDoc) return;
+    const vid = activeDoc.renders.find(r => r.type === 'video');
+    const cov = activeDoc.renders.find(r => r.type === 'cover');
+    if (mode === 'video' && vid) {
+      mount.innerHTML = `<video controls autoplay loop src="${vid.url}?t=${Date.now()}"></video>`;
+    } else if (mode === 'cover' && cov) {
+      mount.innerHTML = `<img class="preview" src="${cov.url}?t=${Date.now()}" />`;
+    } else if (mode === 'sheet' && vid && vid.verify_sheet_url) {
+      mount.innerHTML = `<img class="preview" src="${vid.verify_sheet_url}?t=${Date.now()}" />`;
+    } else {
+      mount.innerHTML = '<span class="mono">No render yet for this view. Click Re-Render FFmpeg MP4 or ask Gemini via /mcp.</span>';
+    }
+  }
+
+  document.getElementById('btnShowVideo').onclick = () => { mode = 'video'; renderStage(); };
+  document.getElementById('btnShowCover').onclick = () => { mode = 'cover'; renderStage(); };
+  document.getElementById('btnShowSheet').onclick = () => { mode = 'sheet'; renderStage(); };
+  document.getElementById('btnRefresh').onclick = refresh;
+  document.getElementById('btnNew').onclick = async () => {
+    const d = await (await fetch('/api/projects', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'New Reel',aspect_ratio:'9:16'})})).json();
+    activeId = d.project_id; refresh();
+  };
+  document.getElementById('btnUndo').onclick = async () => {
+    if (!activeId) return;
+    await fetch('/api/projects/' + activeId + '/undo', {method:'POST'});
+    refresh();
+  };
+  document.getElementById('btnRender').onclick = async () => {
+    if (!activeId) return;
+    await fetch('/api/projects/' + activeId + '/render', {method:'POST'});
+    mode = 'video'; refresh();
+  };
+  refresh();
+</script>
+</body>
+</html>
